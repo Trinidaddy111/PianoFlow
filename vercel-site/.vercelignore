@@ -1,0 +1,6 @@
+*
+!vercel.json
+!public/
+!public/index.html
+!public/player.js
+!public/player.css

@@ -1,0 +1,29 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.venv/
+*.log
+*.pem
+*.key
+*.pfx
+*.p12
+.vscode/
+.idea/
+__pycache__/
+.vercel/
+
+# Personal scores and recordings stay on this device.
+*.pdf
+*.mxl
+*.musicxml
+*.xml
+*.mid
+*.midi
+*.wav
+*.mp3
+!examples/Timing-and-ties.musicxml
+
+# One-time repository setup helper.
+/ConnectGitHub.py
