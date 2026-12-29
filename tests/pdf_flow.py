@@ -20,7 +20,7 @@ CHECK = """
 (async()=>{
   const get=s=>document.querySelector(s)
   try{
-    get('#pdf-open').click()
+    get('#home-pdf').click()
     for(let i=0;i<100 && get('#pdf-import').hidden;i++)await new Promise(r=>setTimeout(r,50))
     if(get('#pdf-import').hidden)throw Error(get('#review-info').textContent)
     if(!get('#upload-pdf').disabled)throw Error('Empty upload allowed')

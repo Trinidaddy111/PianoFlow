@@ -880,31 +880,232 @@ function reviewPanel(root, apply) {
     };
 }
 
+const tones = {
+    warm: 'Warm grand', felt: 'Soft felt', bright: 'Bright piano', electric: 'Electric piano', classic: 'Classic synth'
+};
+// Short-lived upper partials give the initial hammer sound. The two slightly
+// detuned strings beneath them ring out for longer, especially on bass keys.
+const voices = {
+    warm: { attack: .005, hammer: .43, decay: 1.44, detune: 2.2 },
+    felt: { attack: .014, hammer: .10, decay: 1.05, detune: 1.4 },
+    bright: { attack: .003, hammer: .82, decay: 1.75, detune: 3.6 }
+};
 function synth() {
-    let ctx;
+    let ctx, output, body, hammer;
+    function init() {
+        ctx = new AudioContext({ latencyHint: 'interactive' });
+        output = ctx.createDynamicsCompressor();
+        output.threshold.value = -13;
+        output.ratio.value = 5;
+        output.attack.value = .003;
+        output.release.value = .18;
+        output.connect(ctx.destination);
+        const wave = (amps) => ctx.createPeriodicWave(new Float32Array(amps.length), new Float32Array(amps));
+        body = wave([0, 1, .38, .15, .043, .018]);
+        hammer = wave([0, 0, .65, .55, .33, .1, .19, .07, .04, .032, .026, .02, .012]);
+    }
     return {
         now: () => ctx?.currentTime ?? 0,
-        resume: () => { ctx ??= new AudioContext(); return ctx.resume(); },
-        sound(midi) {
-            const start = ctx.currentTime, gain = ctx.createGain();
-            gain.connect(ctx.destination);
-            gain.gain.setValueAtTime(0, start);
-            gain.gain.linearRampToValueAtTime(.085, start + .006);
-            gain.gain.exponentialRampToValueAtTime(.009, start + 2);
-            const osc = ctx.createOscillator();
-            osc.type = 'triangle';
-            osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-            osc.connect(gain);
-            osc.start();
+        resume() { if (!ctx)
+            init(); return ctx.resume(); },
+        sound(midi, tone = 'warm') {
+            const start = ctx.currentTime, f = 440 * 2 ** ((midi - 69) / 12);
+            const gate = ctx.createGain(), sources = [];
+            gate.connect(output);
+            function layer(level, attack, decay) {
+                const osc = ctx.createOscillator(), env = ctx.createGain();
+                osc.frequency.value = f;
+                env.gain.setValueAtTime(0, start);
+                env.gain.linearRampToValueAtTime(level, start + attack);
+                env.gain.setTargetAtTime(0, start + attack, decay);
+                osc.connect(env).connect(gate);
+                sources.push(osc);
+                return osc;
+            }
+            if (tone === 'classic') {
+                // Preserve the original triangle voice and envelope.
+                const osc = ctx.createOscillator();
+                gate.disconnect();
+                gate.connect(ctx.destination);
+                gate.gain.setValueAtTime(0, start);
+                gate.gain.linearRampToValueAtTime(.085, start + .006);
+                gate.gain.exponentialRampToValueAtTime(.009, start + 2);
+                osc.type = 'triangle';
+                osc.frequency.value = f;
+                osc.connect(gate);
+                sources.push(osc);
+            }
+            else if (tone === 'electric') {
+                const carrier = layer(.11, .004, 2.1);
+                const mod = ctx.createOscillator(), depth = ctx.createGain();
+                mod.frequency.value = f * 2.001;
+                depth.gain.setValueAtTime(f * 1.3, start);
+                depth.gain.setTargetAtTime(0, start, .19);
+                mod.connect(depth).connect(carrier.frequency);
+                sources.push(mod);
+            }
+            else {
+                const p = voices[tone], decay = p.decay * Math.min(2, (260 / f) ** .4);
+                const direct = layer(.097, p.attack, decay), second = layer(.043, p.attack, decay * .78);
+                direct.setPeriodicWave(body);
+                second.setPeriodicWave(body);
+                second.detune.value = p.detune;
+                const strike = layer(.14 * p.hammer, .002, decay * .16);
+                strike.setPeriodicWave(hammer);
+                strike.detune.value = -1.2;
+            }
+            for (const source of sources)
+                source.start(start);
+            let stopped = false;
             return () => {
-                const t = ctx.currentTime;
-                gain.gain.cancelScheduledValues(t);
-                gain.gain.setTargetAtTime(0, t, .012);
-                osc.stop(t + .08);
+                if (stopped)
+                    return;
+                stopped = true;
+                const t = ctx.currentTime, release = tone === 'classic' ? .012 : tone === 'felt' ? .03 : .055;
+                if (typeof gate.gain.cancelAndHoldAtTime === 'function')
+                    gate.gain.cancelAndHoldAtTime(t);
+                else {
+                    const level = gate.gain.value;
+                    gate.gain.cancelScheduledValues(t);
+                    gate.gain.setValueAtTime(level, t);
+                }
+                gate.gain.setTargetAtTime(0, t, release);
+                for (const source of sources)
+                    source.stop(t + release * 7);
             };
         }
     };
 }
+
+
+const previews = [3, 6, 8, 10];
+const toneMenu = Object.entries(tones).map(([key, label]) => `<option value="${key}">${label}</option>`).join('');
+const wordmark = `<svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true" fill="none" stroke-linecap="round" stroke-width="6">
+  <path stroke="#83cdff" d="M4 15v14M13 6v19"/><path stroke="#ffd076" d="M22 11v19M31 6v14"/></svg>PianoFlow`;
+function welcome(local) {
+    return `<div id="welcome">
+    <div class="brand">${wordmark}</div>
+    <div class="intro">
+      <div class="eyebrow">Piano practice</div>
+      <h2>Play at <em>your</em><br>own pace.</h2>
+      <p>See the notes coming, find the keys, and play along with one hand or both.</p>
+      <fieldset><legend>How far ahead do you want to see?</legend>
+        <div id="times">${previews.map(s => `<button value="${s}" aria-pressed="false">${s} sec</button>`).join('')}</div>
+      </fieldset>
+      <div class="sound-row"><label for="home-tone">Piano sound</label><select id="home-tone">${toneMenu}</select>
+        <button id="listen" title="Preview a C major chord"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>Preview</button>
+      </div>
+      <button id="start">Start practice <span aria-hidden="true">→</span></button>
+      <div class="start-files">Open a score <button id="home-xml">MusicXML</button>${local ? '<button id="home-pdf">PDF</button>' : ''}</div>
+      <div id="home-message" role="status"></div>
+    </div>
+    <div class="hero"><canvas id="landscape" aria-hidden="true"></canvas></div>
+  </div>`;
+}
+// Keep only a short piece identifier and a preset name in browser storage.
+function soundKey(score) {
+    let id = 0;
+    function add(v) { id = (Math.imul(id, 31) + v) | 0; }
+    for (const c of score.title)
+        add(c.charCodeAt(0));
+    for (const n of score.events) {
+        add(n.midi);
+        add(Math.round(n.start * 960));
+        add(Math.round(n.duration * 960));
+    }
+    return 'pianoflow.tone.' + id;
+}
+// Original, offline artwork. Generate it only when the home screen changes size.
+function paintCover(canvas) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (!w || !h)
+        return;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const g = canvas.getContext('2d');
+    g.scale(dpr, dpr);
+    let seed = 342;
+    const random = () => ((seed = seed * 16807 % 2147483647) / 2147483647);
+    function gradient(y, depth, ...colors) {
+        const fill = g.createLinearGradient(0, y, 0, y + depth);
+        colors.forEach((c, i) => fill.addColorStop(i / (colors.length - 1), c));
+        return fill;
+    }
+    function rect(x, y, width, height, r, fill) {
+        g.fillStyle = fill;
+        g.beginPath();
+        g.roundRect(x, y, width, height, r);
+        g.fill();
+    }
+    g.fillStyle = gradient(0, h, '#0a1020', '#192d55', '#646b99', '#e9a980', '#26385d', '#080e1b');
+    g.fillRect(0, 0, w, h);
+    const x = w * .66, y = h * .279, r = Math.min(w, h) * .061;
+    const halo = g.createRadialGradient(x, y, r * .4, x, y, r * 5);
+    halo.addColorStop(0, '#ffdeaabe');
+    halo.addColorStop(.35, '#fbc69838');
+    halo.addColorStop(1, '#ffdb9900');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 480; i++) {
+        g.fillStyle = 'rgba(236,241,255,' + random() * .8 + ')';
+        const size = random() * 1.8;
+        g.fillRect(random() * w, random() * h * .53, size, size);
+    }
+    g.fillStyle = '#ffedc9';
+    g.beginPath();
+    g.arc(x, y, r, 0, 2 * Math.PI);
+    g.fill();
+    for (let j = 0; j < 4; j++) {
+        g.fillStyle = ['#6a6783', '#454f75', '#27385c', '#14233f'][j];
+        g.beginPath();
+        g.moveTo(0, h);
+        let noise = 0;
+        for (let i = 0; i <= w + 3; i += 3) {
+            const t = i / w;
+            noise = noise * .89 + (random() - .5) * .011;
+            const ridge = .043 * Math.sin(15 * t + 5 * j) + .016 * Math.cos(32 * t + j) + .009 * Math.sin(60 * t);
+            g.lineTo(i, h * (.565 + j * .053 - .31 * Math.abs(t - .56) + ridge + noise));
+        }
+        g.lineTo(w, h);
+        g.fill();
+    }
+    g.fillStyle = '#0c182e';
+    for (let i = 0; i < w * .52; i++) {
+        const cx = random() * w, edge = Math.abs(cx / w - .55);
+        const base = h * (.82 - .38 * edge), size = h * (.06 + random() * .21) * (edge * 1.7 + .12);
+        for (let k = 0; k < 9; k++) {
+            const half = size * (k + 1) * .02;
+            g.beginPath();
+            g.moveTo(cx, base - size + size * k * .1);
+            g.lineTo(cx + half, base - size * .69 + size * k * .1);
+            g.lineTo(cx - half, base - size * .69 + size * k * .1);
+            g.fill();
+        }
+    }
+    g.fillStyle = gradient(h * .54, h * .3, '#0d1a3200', '#0b1428', '#080e1b');
+    g.fillRect(0, h * .54, w, h * .46);
+    const step = w / 21, line = .81 * h;
+    for (let i = 0; i < 21; i++) {
+        g.fillStyle = '#caddff15';
+        g.fillRect(i * step, 0, 1, line);
+        const white = gradient(line, h - line, '#bcc6d6', '#e5ebf3', '#fafbff');
+        rect(i * step, line, step - 1, h - line, 3, i === 6 ? '#83ccff' : i === 11 || i === 14 ? '#ffd078' : white);
+    }
+    for (let i = 0; i < 21; i++)
+        if (![2, 6].includes(i % 7)) {
+            rect((i + .7) * step, line, .6 * step, (h - line) * .61, 3, gradient(line, h * .12, '#05070c', '#1e2532', '#05070c'));
+        }
+    for (const [i, t, d] of [[6, .67, .14], [8, .53, .09], [10, .37, .119], [8, .23, .07], [6, .1, .086], [11, .63, .18], [14, .63, .18], [16, .51, .066], [15, .4, .064], [17, .29, .067], [18, .13, .11], [15, .02, .06], [12, .48, .086], [10, .06, .085]]) {
+        const color = i < 11 ? '#83ccff' : '#ffd078';
+        g.shadowBlur = 12;
+        g.shadowColor = color + '55';
+        rect((i + .085) * step, h * t, step * .83, h * d, 6, gradient(h * t, h * d, color, i < 11 ? '#4396f2' : '#e99a35'));
+        g.shadowBlur = 0;
+        rect((i + .16) * step, h * t + 2, step * .68, 1.5, 1, '#ffffff88');
+    }
+}
+
+
 
 
 
@@ -926,7 +1127,8 @@ function exercise() {
 }
 function mount(root, audio, publicBeta = false) {
     root.innerHTML = `
-  <header><strong><i>▥</i> Piano<span>Flow</span></strong>
+  ${welcome(!publicBeta)}
+  <header><button id="home" class="brand" title="Return home" aria-label="PianoFlow home">${wordmark}</button>
     <div class="files">
       <button id="demo" hidden>Load drill</button>
       <button id="review-notes" hidden>Review notes</button>
@@ -941,35 +1143,43 @@ function mount(root, audio, publicBeta = false) {
     </section>
     <article class="transport">
       <section class="navigation">
-        <div><b id="measure"></b><span id="tempo"></span></div>
+        <div><b id="measure"></b><span id="tempo"></span><button id="show-sheet" aria-pressed="false">Sheet music</button></div>
         <div><label>Range <select id="from" aria-label="First measure"></select> – <select id="to" aria-label="Last measure"></select></label>
         <button id="single">One bar</button><button id="all">All bars</button></div>
       </section>
-      <div id="sheet" aria-label="Sheet music"></div>
+      <div id="sheet" aria-label="Sheet music" hidden></div>
       <input type="range" id="seek" aria-label="Playback position" min="0" step="any" value="0">
       <section class="controls">
         <div><button id="prev" title="Previous measure">❮</button><button id="restart" title="Restart">↺</button>
           <button id="play">▶ Play</button><button id="stop" title="Stop">■</button><button id="next" title="Next measure">❯</button></div>
-        <div><button id="loop" aria-pressed="false">↻ Loop</button>
+        <div><button id="lead" aria-pressed="true" title="Give the first notes time to fall before playing">Lead-in</button>
+          <button id="loop" aria-pressed="false">↻ Loop</button>
           <select id="speed" aria-label="Playback speed"><option>0.5×</option><option>0.75×</option><option selected>1×</option><option>1.25×</option></select></div>
       </section>
     </article>
+    <section class="preferences">
+      <div><label>See ahead <select id="ahead">${previews.map(s => `<option value="${s}">${s} sec</option>`).join('')}</select></label>
+      <label>Sound <select id="tone">${toneMenu}</select></label>
+      <button id="preview">Preview</button></div>
+      <span id="countdown"></span>
+    </section>
     <article class="instrument"><div id="scroll"><div id="stage"><div id="roll"></div><div id="keyboard"></div></div></div></article>
     <section class="footer">
       <div class="view-options">
         <label><input type="checkbox" id="labels" checked> Key labels</label>
         <select id="fit" aria-label="Keyboard view"><option value="piece">Fit piece</option><option value="full">88 keys</option></select>
-        <select id="ahead" aria-label="Falling note spacing"><option value="4">4 beats</option><option value="2">2 beats · Wider spacing</option></select>
+        <button id="focus" aria-pressed="false">Focus view</button>
       </div>
       <div id="sounding" aria-label="Current pitches"><span id="left-pitches"></span><span id="right-pitches"></span></div>
       <span id="status"></span>
     </section>
   </main>`;
     const el = (id) => root.querySelector('#' + id);
+    const landscape = root.querySelector('#landscape');
     if (publicBeta) {
         el('pdf-open').remove();
         el('import').classList.add('primary-import');
-        root.querySelector('strong').insertAdjacentHTML('afterend', '<small class="beta">WEB BETA</small>');
+        el('home').insertAdjacentHTML('afterend', '<small class="beta">WEB BETA</small>');
     }
     let score = exercise(), clock = tempoClock(score.tempos);
     let beat = 0, base = 0, time = 0, speed = 1, playing = false, loop = false, first = 0, last = 0, frame = 0;
@@ -978,14 +1188,72 @@ function mount(root, audio, publicBeta = false) {
     let pending = 0, loadId = 0, swapped = false, dirty = true;
     const voices = new Map(), held = new Map();
     const blocks = new Map();
-    let rollNotes = [], lookAhead = 4;
+    let rollNotes = [], lookAhead = 6;
+    let tone = 'warm', pieceKey = '', lead = true, remaining = 0, ready = true;
+    let previewTimer = 0, previewId = 0, previewStops = [];
+    function saved(key) {
+        try {
+            return localStorage.getItem(key);
+        }
+        catch {
+            return null;
+        }
+    }
+    function remember(key, value) {
+        try {
+            localStorage.setItem(key, value);
+        }
+        catch { /* Private mode may disable storage. */ }
+    }
+    function setTone(value, save = true) {
+        tone = Object.hasOwn(tones, value) ? value : 'warm';
+        el('tone').value = el('home-tone').value = tone;
+        if (save)
+            remember(pieceKey, tone);
+    }
+    function stopPreview() {
+        previewId++;
+        clearTimeout(previewTimer);
+        previewStops.forEach(stop => stop());
+        previewStops = [];
+    }
+    async function preview() {
+        pause();
+        const id = ++previewId;
+        try {
+            await audio.resume();
+            if (id !== previewId)
+                return;
+            previewStops = [60, 64, 67].map(m => audio.sound(m, tone));
+            previewTimer = window.setTimeout(stopPreview, 1500);
+        }
+        catch {
+            update(el('welcome').hidden ? 'message' : 'home-message', 'Enable audio in your browser and try again.');
+        }
+    }
+    function enter() {
+        stopPreview();
+        el('welcome').hidden = true;
+        root.classList.remove('at-home');
+        fitKeyboard();
+    }
+    function home() {
+        silence();
+        el('welcome').hidden = false;
+        root.classList.add('at-home');
+        update('start', el('demo').hidden ? 'Start practice →' : 'Resume practice →');
+        update('home-message', '');
+        paintCover(landscape);
+    }
     const from = () => score.bars[first].start, to = () => score.bars[last].end;
     const current = () => Math.min(last, indexAt(score.bars, beat, b => b.start));
     function off() { voices.forEach(stop => stop()); voices.clear(); }
-    function anchor(value) {
+    function anchor(value, prepare = false, delay = 0) {
         dirty = true;
         beat = value;
-        base = clock.seconds(value);
+        ready = prepare && !playing;
+        remaining = prepare && playing && lead ? lookAhead : delay;
+        base = clock.seconds(value) - remaining * speed;
         time = audio.now();
         off();
     }
@@ -996,7 +1264,7 @@ function mount(root, audio, publicBeta = false) {
         el('to').value = String(b);
         el('seek').min = String(from());
         el('seek').max = String(to());
-        anchor(from());
+        anchor(from(), true);
     }
     function jump(i) {
         if (i < 0 || i >= score.bars.length)
@@ -1007,9 +1275,9 @@ function mount(root, audio, publicBeta = false) {
             else
                 range(0, score.bars.length - 1);
         }
-        anchor(score.bars[i].start);
+        anchor(score.bars[i].start, true);
     }
-    function pause() { pending++; playing = false; dirty = true; off(); }
+    function pause() { pending++; playing = false; dirty = true; off(); stopPreview(); }
     function selectHand() {
         rollNotes = layoutRoll(score.events, hand);
         dirty = true;
@@ -1024,12 +1292,15 @@ function mount(root, audio, publicBeta = false) {
         selectHand();
     }
     let originalPDF;
-    function load(next, imported, file) {
+    function load(next, imported, file, editing = false) {
         pause();
         originalPDF = file;
         el('review-notes').hidden = !imported;
         score = next;
         clock = tempoClock(score.tempos);
+        if (!editing)
+            pieceKey = soundKey(score);
+        setTone(saved(pieceKey) ?? (imported ? tone : 'warm'));
         hand = 'both';
         swapped = false;
         root.querySelector('h1').textContent = score.title;
@@ -1059,15 +1330,22 @@ function mount(root, audio, publicBeta = false) {
                 blocks.clear();
                 showSheet();
             };
-        fitKeyboard();
+        if (imported)
+            enter();
+        else
+            fitKeyboard();
     }
     const review = reviewPanel(root, (next, file, index) => {
-        load(next, true, file);
+        load(next, true, file, reviewing);
         jump(index);
     });
+    let reviewing = false;
     if (!publicBeta)
-        el('pdf-open').onclick = () => { pause(); loadId++; void review.openPDF(); };
-    el('review-notes').onclick = () => { pause(); loadId++; review.openEditor(score, originalPDF, current()); };
+        el('home-pdf').onclick = el('pdf-open').onclick = () => { pause(); reviewing = false; loadId++; void review.openPDF(); };
+    el('review-notes').onclick = () => { pause(); reviewing = true; loadId++; review.openEditor(score, originalPDF, current()); };
+    el('home-xml').onclick = () => el('file').click();
+    el('start').onclick = enter;
+    el('home').onclick = home;
     el('import').onclick = () => el('file').click();
     el('file').onchange = async () => {
         const file = el('file').files?.[0];
@@ -1078,14 +1356,18 @@ function mount(root, audio, publicBeta = false) {
         pause();
         el('message').classList.remove('intro');
         el('message').textContent = 'Reading score locally…';
+        update('home-message', 'Reading score locally…');
         try {
             const next = await readMusic(file);
             if (id === loadId)
                 load(next, true);
         }
         catch (error) {
-            if (id === loadId)
-                el('message').textContent = error instanceof Error ? error.message : 'Could not read the score.';
+            if (id === loadId) {
+                const message = error instanceof Error ? error.message : 'Could not read the score.';
+                update('message', message);
+                update('home-message', message);
+            }
         }
     };
     el('demo').onclick = () => { loadId++; load(exercise(), false); };
@@ -1095,17 +1377,18 @@ function mount(root, audio, publicBeta = false) {
     el('all').onclick = () => range(0, score.bars.length - 1);
     el('prev').onclick = () => jump(current() - 1);
     el('next').onclick = () => jump(current() + 1);
-    el('restart').onclick = () => anchor(from());
-    el('stop').onclick = () => { pause(); anchor(from()); };
+    el('restart').onclick = () => anchor(from(), true);
+    el('stop').onclick = () => { pause(); anchor(from(), true); };
     el('play').onclick = async () => {
         if (playing)
             return pause();
+        stopPreview();
         const id = ++pending;
         try {
             await audio.resume();
             if (id === pending) {
-                anchor(beat >= to() ? from() : beat);
                 playing = true;
+                anchor(beat >= to() ? from() : beat, ready || beat >= to(), remaining);
             }
         }
         catch {
@@ -1117,12 +1400,15 @@ function mount(root, audio, publicBeta = false) {
         el('loop').classList.toggle('on', loop);
         el('loop').setAttribute('aria-pressed', String(loop));
     };
-    el('speed').onchange = () => { anchor(beat); speed = parseFloat(el('speed').value); };
+    el('speed').onchange = () => { speed = parseFloat(el('speed').value); anchor(beat, ready, remaining); };
     el('seek').oninput = () => anchor(Math.max(from(), Math.min(to(), +el('seek').value)));
     root.querySelectorAll('[data-hand]').forEach(b => {
         b.onclick = () => { hand = b.dataset.hand; off(); selectHand(); };
     });
-    el('labels').onchange = () => el('keyboard').classList.toggle('hide', !el('labels').checked);
+    el('labels').onchange = () => {
+        el('keyboard').classList.toggle('hide', !el('labels').checked);
+        el('roll').classList.toggle('no-labels', !el('labels').checked);
+    };
     function fitKeyboard() {
         const scroll = el('scroll'), stage = el('stage');
         const fit = el('fit').value === 'piece';
@@ -1140,10 +1426,46 @@ function mount(root, audio, publicBeta = false) {
         dirty = true;
     }
     el('fit').onchange = fitKeyboard;
-    el('ahead').onchange = () => {
-        lookAhead = +el('ahead').value;
+    function setAhead(value) {
+        lookAhead = previews.includes(value) ? value : 6;
+        el('ahead').value = String(lookAhead);
         el('roll').style.setProperty('--beat-height', 100 / lookAhead + '%');
+        for (const b of root.querySelectorAll('#times button'))
+            b.setAttribute('aria-pressed', String(+b.value === lookAhead));
+        remember('pianoflow.ahead', String(lookAhead));
+        if (remaining > 0)
+            anchor(beat, false, Math.min(lookAhead, remaining));
         dirty = true;
+    }
+    for (const b of root.querySelectorAll('#times button'))
+        b.onclick = () => setAhead(+b.value);
+    el('ahead').onchange = () => setAhead(+el('ahead').value);
+    el('home-tone').onchange = () => { setTone(el('home-tone').value); void preview(); };
+    el('tone').onchange = () => { stopPreview(); off(); setTone(el('tone').value); if (!playing)
+        void preview(); };
+    el('listen').onclick = el('preview').onclick = preview;
+    el('lead').onclick = () => {
+        lead = !lead;
+        el('lead').setAttribute('aria-pressed', String(lead));
+        if (!lead && remaining > 0)
+            anchor(beat);
+        if (lead && !playing && beat === from())
+            ready = true;
+        dirty = true;
+    };
+    el('show-sheet').onclick = () => {
+        const show = el('sheet').hidden;
+        el('sheet').hidden = !show;
+        el('show-sheet').setAttribute('aria-pressed', String(show));
+        if (show)
+            showSheet();
+        dirty = true;
+    };
+    el('focus').onclick = () => {
+        const focus = root.classList.toggle('focused');
+        el('focus').setAttribute('aria-pressed', String(focus));
+        update('focus', focus ? 'Exit focus' : 'Focus view');
+        fitKeyboard();
     };
     const buttons = keys.map(k => {
         const b = document.createElement('button');
@@ -1157,7 +1479,7 @@ function mount(root, audio, publicBeta = false) {
         b.onpointerdown = e => {
             b.setPointerCapture(e.pointerId);
             void audio.resume();
-            held.set(e.pointerId, audio.sound(k.midi));
+            held.set(e.pointerId, audio.sound(k.midi, tone));
             b.classList.add('held');
         };
         b.onlostpointercapture = e => {
@@ -1170,7 +1492,8 @@ function mount(root, audio, publicBeta = false) {
     });
     function paintRoll() {
         const roll = el('roll'), height = roll.clientHeight, whiteWidth = roll.clientWidth / 52;
-        const until = Math.min(to(), beat + lookAhead);
+        const seconds = clock.seconds(beat) - remaining * speed;
+        const until = Math.min(to(), clock.beat(seconds + lookAhead * speed));
         const keep = new Set();
         for (const n of rollNotes) {
             if (n.start >= until - 1e-7)
@@ -1190,10 +1513,12 @@ function mount(root, audio, publicBeta = false) {
                 roll.append(d);
                 blocks.set(n, d);
             }
-            const box = blockBox(n, beat, to(), height, lookAhead);
+            // Use the tempo map for both endpoints so tempo changes never move the strike.
+            const start = clock.seconds(Math.max(n.start, remaining > 0 ? beat : from()));
+            const box = blockBox({ ...n, start, end: clock.seconds(n.end) }, seconds, clock.seconds(to()), height, lookAhead * speed);
             d.style.height = box.height + 'px';
             d.style.bottom = box.bottom + 'px';
-            d.classList.toggle('striking', n.start <= beat);
+            d.classList.toggle('striking', !remaining && n.start <= beat);
             const width = n.width * whiteWidth - 2;
             const sharp = keys[n.midi - 21].dark;
             const label = box.height < 16 || width < (sharp ? 16 : 10) ? '' :
@@ -1220,7 +1545,9 @@ function mount(root, audio, publicBeta = false) {
             const seconds = base + (audio.now() - time) * speed;
             const end = clock.seconds(to());
             const next = position(seconds, clock.seconds(from()), end, loop);
-            if (!loop && seconds >= end) {
+            remaining = Math.max(0, (clock.seconds(beat) - seconds) / speed);
+            if (remaining > 0) { /* Hold the score cursor while the initial notes descend. */ }
+            else if (!loop && seconds >= end) {
                 beat = to();
                 pause();
             }
@@ -1233,7 +1560,7 @@ function mount(root, audio, publicBeta = false) {
                 }
             }
         }
-        const live = beat >= to() ? [] : active(score.events, beat, hand);
+        const live = remaining > 0 || beat >= to() ? [] : active(score.events, beat, hand);
         voices.forEach((stop, n) => { if (!live.includes(n)) {
             stop();
             voices.delete(n);
@@ -1241,7 +1568,7 @@ function mount(root, audio, publicBeta = false) {
         if (playing)
             for (const n of live)
                 if (!voices.has(n))
-                    voices.set(n, audio.sound(n.midi));
+                    voices.set(n, audio.sound(n.midi, tone));
         const colors = new Map();
         for (const n of live) {
             const prev = colors.get(n.midi);
@@ -1263,16 +1590,22 @@ function mount(root, audio, publicBeta = false) {
         const i = current();
         follow(i, beat);
         update('measure', 'Measure ' + (i + 1) + ' / ' + score.bars.length);
+        update('countdown', remaining > 0 ? 'Starts in ' + Math.ceil(remaining) + 's' : ready && lead ? lookAhead + 's lead-in' : '');
         update('tempo', Math.round(clock.bpm(beat) * speed) + ' BPM · ' + score.bars[i].meter);
         update('play', playing ? 'Ⅱ Pause' : '▶ Play');
         el('seek').value = String(beat);
         frame = requestAnimationFrame(draw);
     }
     function silence() { pause(); held.forEach(stop => stop()); held.clear(); buttons.forEach(b => b.classList.remove('held')); }
-    function resize() { fitKeyboard(); }
+    function resize() { if (el('welcome').hidden)
+        fitKeyboard();
+    else
+        paintCover(landscape); }
     window.addEventListener('resize', resize);
     window.addEventListener('blur', silence);
+    setAhead(Number(saved('pianoflow.ahead')));
     load(score, false);
+    home();
     draw();
     if (!publicBeta && location.protocol === 'http:' && location.hash === '#import-pdf') {
         history.replaceState(null, '', location.pathname + location.search);

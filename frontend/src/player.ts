@@ -4,11 +4,13 @@ import {indexAt,tempoClock,type Score,type ToneEvent,type Hand} from './timeline
 import {readMusic} from './importer'
 import {scoreStrip} from './notation'
 import {reviewPanel} from './review'
+import {tones,type Tone} from './audio'
+import {welcome,wordmark,previews,toneMenu,soundKey,paintCover} from './welcome'
 
 export interface Engine {
   now():number
   resume():Promise<unknown>
-  sound(midi:number):()=>void
+  sound(midi:number,tone?:Tone):()=>void
 }
 function exercise():Score{
   const events=notes.map(n=>({...n,hand:n.hand as Hand}))
@@ -25,7 +27,8 @@ function exercise():Score{
 
 export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
   root.innerHTML=`
-  <header><strong><i>▥</i> Piano<span>Flow</span></strong>
+  ${welcome(!publicBeta)}
+  <header><button id="home" class="brand" title="Return home" aria-label="PianoFlow home">${wordmark}</button>
     <div class="files">
       <button id="demo" hidden>Load drill</button>
       <button id="review-notes" hidden>Review notes</button>
@@ -40,35 +43,43 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     </section>
     <article class="transport">
       <section class="navigation">
-        <div><b id="measure"></b><span id="tempo"></span></div>
+        <div><b id="measure"></b><span id="tempo"></span><button id="show-sheet" aria-pressed="false">Sheet music</button></div>
         <div><label>Range <select id="from" aria-label="First measure"></select> – <select id="to" aria-label="Last measure"></select></label>
         <button id="single">One bar</button><button id="all">All bars</button></div>
       </section>
-      <div id="sheet" aria-label="Sheet music"></div>
+      <div id="sheet" aria-label="Sheet music" hidden></div>
       <input type="range" id="seek" aria-label="Playback position" min="0" step="any" value="0">
       <section class="controls">
         <div><button id="prev" title="Previous measure">❮</button><button id="restart" title="Restart">↺</button>
           <button id="play">▶ Play</button><button id="stop" title="Stop">■</button><button id="next" title="Next measure">❯</button></div>
-        <div><button id="loop" aria-pressed="false">↻ Loop</button>
+        <div><button id="lead" aria-pressed="true" title="Give the first notes time to fall before playing">Lead-in</button>
+          <button id="loop" aria-pressed="false">↻ Loop</button>
           <select id="speed" aria-label="Playback speed"><option>0.5×</option><option>0.75×</option><option selected>1×</option><option>1.25×</option></select></div>
       </section>
     </article>
+    <section class="preferences">
+      <div><label>See ahead <select id="ahead">${previews.map(s=>`<option value="${s}">${s} sec</option>`).join('')}</select></label>
+      <label>Sound <select id="tone">${toneMenu}</select></label>
+      <button id="preview">Preview</button></div>
+      <span id="countdown"></span>
+    </section>
     <article class="instrument"><div id="scroll"><div id="stage"><div id="roll"></div><div id="keyboard"></div></div></div></article>
     <section class="footer">
       <div class="view-options">
         <label><input type="checkbox" id="labels" checked> Key labels</label>
         <select id="fit" aria-label="Keyboard view"><option value="piece">Fit piece</option><option value="full">88 keys</option></select>
-        <select id="ahead" aria-label="Falling note spacing"><option value="4">4 beats</option><option value="2">2 beats · Wider spacing</option></select>
+        <button id="focus" aria-pressed="false">Focus view</button>
       </div>
       <div id="sounding" aria-label="Current pitches"><span id="left-pitches"></span><span id="right-pitches"></span></div>
       <span id="status"></span>
     </section>
   </main>`
   const el=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)!
+  const landscape=root.querySelector<HTMLCanvasElement>('#landscape')!
   if(publicBeta){
     el('pdf-open').remove()
     el('import').classList.add('primary-import')
-    root.querySelector('strong')!.insertAdjacentHTML('afterend','<small class="beta">WEB BETA</small>')
+    el('home').insertAdjacentHTML('afterend','<small class="beta">WEB BETA</small>')
   }
   let score=exercise(),clock=tempoClock(score.tempos)
   let beat=0,base=0,time=0,speed=1,playing=false,loop=false,first=0,last=0,frame=0
@@ -77,14 +88,59 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
   let pending=0,loadId=0,swapped=false,dirty=true
   const voices=new Map<ToneEvent,()=>void>(),held=new Map<number,()=>void>()
   const blocks=new Map<RollBlock,HTMLElement>()
-  let rollNotes:RollBlock[]=[],lookAhead=4
+  let rollNotes:RollBlock[]=[],lookAhead=6
+  let tone:Tone='warm',pieceKey='',lead=true,remaining=0,ready=true
+  let previewTimer=0,previewId=0,previewStops:(()=>void)[]=[]
+  function saved(key:string){
+    try{return localStorage.getItem(key)}catch{return null}
+  }
+  function remember(key:string,value:string){
+    try{localStorage.setItem(key,value)}catch{/* Private mode may disable storage. */}
+  }
+  function setTone(value:string,save=true){
+    tone=Object.hasOwn(tones,value)?value as Tone:'warm'
+    el('tone').value=el('home-tone').value=tone
+    if(save)remember(pieceKey,tone)
+  }
+  function stopPreview(){
+    previewId++
+    clearTimeout(previewTimer)
+    previewStops.forEach(stop=>stop())
+    previewStops=[]
+  }
+  async function preview(){
+    pause()
+    const id=++previewId
+    try{
+      await audio.resume()
+      if(id!==previewId)return
+      previewStops=[60,64,67].map(m=>audio.sound(m,tone))
+      previewTimer=window.setTimeout(stopPreview,1500)
+    }catch{update(el('welcome').hidden?'message':'home-message','Enable audio in your browser and try again.')}
+  }
+  function enter(){
+    stopPreview()
+    el('welcome').hidden=true
+    root.classList.remove('at-home')
+    fitKeyboard()
+  }
+  function home(){
+    silence()
+    el('welcome').hidden=false
+    root.classList.add('at-home')
+    update('start',el('demo').hidden?'Start practice →':'Resume practice →')
+    update('home-message','')
+    paintCover(landscape)
+  }
   const from=()=>score.bars[first].start,to=()=>score.bars[last].end
   const current=()=>Math.min(last,indexAt(score.bars,beat,b=>b.start))
   function off(){voices.forEach(stop=>stop());voices.clear()}
-  function anchor(value:number){
+  function anchor(value:number,prepare=false,delay=0){
     dirty=true
     beat=value
-    base=clock.seconds(value)
+    ready=prepare&&!playing
+    remaining=prepare&&playing&&lead?lookAhead:delay
+    base=clock.seconds(value)-remaining*speed
     time=audio.now()
     off()
   }
@@ -92,7 +148,7 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     first=a;last=b
     el('from').value=String(a);el('to').value=String(b)
     el('seek').min=String(from());el('seek').max=String(to())
-    anchor(from())
+    anchor(from(),true)
   }
   function jump(i:number){
     if(i<0||i>=score.bars.length)return
@@ -100,9 +156,9 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
       if(first===last)range(i,i)
       else range(0,score.bars.length-1)
     }
-    anchor(score.bars[i].start)
+    anchor(score.bars[i].start,true)
   }
-  function pause(){pending++;playing=false;dirty=true;off()}
+  function pause(){pending++;playing=false;dirty=true;off();stopPreview()}
   function selectHand(){
     rollNotes=layoutRoll(score.events,hand)
     dirty=true
@@ -117,11 +173,13 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     selectHand()
   }
   let originalPDF:File|undefined
-  function load(next:Score,imported:boolean,file?:File){
+  function load(next:Score,imported:boolean,file?:File,editing=false){
     pause()
     originalPDF=file
     el('review-notes').hidden=!imported
     score=next;clock=tempoClock(score.tempos)
+    if(!editing)pieceKey=soundKey(score)
+    setTone(saved(pieceKey)??(imported?tone:'warm'))
     hand='both';swapped=false
     root.querySelector('h1')!.textContent=score.title
     el('message').textContent=score.notice||(publicBeta&&!imported
@@ -144,14 +202,19 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
       el('roll').replaceChildren();blocks.clear()
       showSheet()
     }
-    fitKeyboard()
+    if(imported)enter()
+    else fitKeyboard()
   }
   const review=reviewPanel(root,(next,file,index)=>{
-    load(next,true,file)
+    load(next,true,file,reviewing)
     jump(index)
   })
-  if(!publicBeta)el('pdf-open').onclick=()=>{pause();loadId++;void review.openPDF()}
-  el('review-notes').onclick=()=>{pause();loadId++;review.openEditor(score,originalPDF,current())}
+  let reviewing=false
+  if(!publicBeta)el('home-pdf').onclick=el('pdf-open').onclick=()=>{pause();reviewing=false;loadId++;void review.openPDF()}
+  el('review-notes').onclick=()=>{pause();reviewing=true;loadId++;review.openEditor(score,originalPDF,current())}
+  el('home-xml').onclick=()=>el('file').click()
+  el('start').onclick=enter
+  el('home').onclick=home
   el('import').onclick=()=>el('file').click()
   el('file').onchange=async()=>{
     const file=el('file').files?.[0]
@@ -160,11 +223,15 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     el('file').value='';pause()
     el('message').classList.remove('intro')
     el('message').textContent='Reading score locally…'
+    update('home-message','Reading score locally…')
     try{
       const next=await readMusic(file)
       if(id===loadId)load(next,true)
     }catch(error){
-      if(id===loadId)el('message').textContent=error instanceof Error?error.message:'Could not read the score.'
+      if(id===loadId){
+        const message=error instanceof Error?error.message:'Could not read the score.'
+        update('message',message);update('home-message',message)
+      }
     }
   }
   el('demo').onclick=()=>{loadId++;load(exercise(),false)}
@@ -174,14 +241,18 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
   el('all').onclick=()=>range(0,score.bars.length-1)
   el('prev').onclick=()=>jump(current()-1)
   el('next').onclick=()=>jump(current()+1)
-  el('restart').onclick=()=>anchor(from())
-  el('stop').onclick=()=>{pause();anchor(from())}
+  el('restart').onclick=()=>anchor(from(),true)
+  el('stop').onclick=()=>{pause();anchor(from(),true)}
   el('play').onclick=async()=>{
     if(playing)return pause()
+    stopPreview()
     const id=++pending
     try{
       await audio.resume()
-      if(id===pending){anchor(beat>=to()?from():beat);playing=true}
+      if(id===pending){
+        playing=true
+        anchor(beat>=to()?from():beat,ready||beat>=to(),remaining)
+      }
     }catch{el('message').textContent='Enable audio in your browser and try again.'}
   }
   el('loop').onclick=()=>{
@@ -189,12 +260,15 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     el('loop').classList.toggle('on',loop)
     el('loop').setAttribute('aria-pressed',String(loop))
   }
-  el('speed').onchange=()=>{anchor(beat);speed=parseFloat(el('speed').value)}
+  el('speed').onchange=()=>{speed=parseFloat(el('speed').value);anchor(beat,ready,remaining)}
   el('seek').oninput=()=>anchor(Math.max(from(),Math.min(to(),+el('seek').value)))
   root.querySelectorAll<HTMLButtonElement>('[data-hand]').forEach(b=>{
     b.onclick=()=>{hand=b.dataset.hand as Hand|'both';off();selectHand()}
   })
-  el('labels').onchange=()=>el('keyboard').classList.toggle('hide',!el('labels').checked)
+  el('labels').onchange=()=>{
+    el('keyboard').classList.toggle('hide',!el('labels').checked)
+    el('roll').classList.toggle('no-labels',!el('labels').checked)
+  }
   function fitKeyboard(){
     const scroll=el('scroll'),stage=el('stage')
     const fit=el('fit').value==='piece'
@@ -211,10 +285,39 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     dirty=true
   }
   el('fit').onchange=fitKeyboard
-  el('ahead').onchange=()=>{
-    lookAhead=+el('ahead').value
+  function setAhead(value:number){
+    lookAhead=previews.includes(value)?value:6
+    el('ahead').value=String(lookAhead)
     el('roll').style.setProperty('--beat-height',100/lookAhead+'%')
+    for(const b of root.querySelectorAll<HTMLButtonElement>('#times button'))b.setAttribute('aria-pressed',String(+b.value===lookAhead))
+    remember('pianoflow.ahead',String(lookAhead))
+    if(remaining>0)anchor(beat,false,Math.min(lookAhead,remaining))
     dirty=true
+  }
+  for(const b of root.querySelectorAll<HTMLButtonElement>('#times button'))b.onclick=()=>setAhead(+b.value)
+  el('ahead').onchange=()=>setAhead(+el('ahead').value)
+  el('home-tone').onchange=()=>{setTone(el('home-tone').value);void preview()}
+  el('tone').onchange=()=>{stopPreview();off();setTone(el('tone').value);if(!playing)void preview()}
+  el('listen').onclick=el('preview').onclick=preview
+  el('lead').onclick=()=>{
+    lead=!lead
+    el('lead').setAttribute('aria-pressed',String(lead))
+    if(!lead&&remaining>0)anchor(beat)
+    if(lead&&!playing&&beat===from())ready=true
+    dirty=true
+  }
+  el('show-sheet').onclick=()=>{
+    const show=el('sheet').hidden
+    el('sheet').hidden=!show
+    el('show-sheet').setAttribute('aria-pressed',String(show))
+    if(show)showSheet()
+    dirty=true
+  }
+  el('focus').onclick=()=>{
+    const focus=root.classList.toggle('focused')
+    el('focus').setAttribute('aria-pressed',String(focus))
+    update('focus',focus?'Exit focus':'Focus view')
+    fitKeyboard()
   }
   const buttons=keys.map(k=>{
     const b=document.createElement('button')
@@ -227,7 +330,7 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     b.onpointerdown=e=>{
       b.setPointerCapture(e.pointerId)
       void audio.resume()
-      held.set(e.pointerId,audio.sound(k.midi))
+      held.set(e.pointerId,audio.sound(k.midi,tone))
       b.classList.add('held')
     }
     b.onlostpointercapture=e=>{
@@ -238,7 +341,8 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
   })
   function paintRoll(){
     const roll=el('roll'),height=roll.clientHeight,whiteWidth=roll.clientWidth/52
-    const until=Math.min(to(),beat+lookAhead)
+    const seconds=clock.seconds(beat)-remaining*speed
+    const until=Math.min(to(),clock.beat(seconds+lookAhead*speed))
     const keep=new Set<RollBlock>()
     for(const n of rollNotes){
       if(n.start>=until-1e-7)break
@@ -255,10 +359,12 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
         d.style.width='calc('+(n.width*100/52)+'% - 2px)'
         roll.append(d);blocks.set(n,d)
       }
-      const box=blockBox(n,beat,to(),height,lookAhead)
+      // Use the tempo map for both endpoints so tempo changes never move the strike.
+      const start=clock.seconds(Math.max(n.start,remaining>0?beat:from()))
+      const box=blockBox({...n,start,end:clock.seconds(n.end)},seconds,clock.seconds(to()),height,lookAhead*speed)
       d.style.height=box.height+'px'
       d.style.bottom=box.bottom+'px'
-      d.classList.toggle('striking',n.start<=beat)
+      d.classList.toggle('striking',!remaining&&n.start<=beat)
       const width=n.width*whiteWidth-2
       const sharp=keys[n.midi-21].dark
       const label=box.height<16||width<(sharp?16:10)?'':
@@ -277,15 +383,17 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
       const seconds=base+(audio.now()-time)*speed
       const end=clock.seconds(to())
       const next=position(seconds,clock.seconds(from()),end,loop)
-      if(!loop&&seconds>=end){beat=to();pause()}
+      remaining=Math.max(0,(clock.seconds(beat)-seconds)/speed)
+      if(remaining>0){/* Hold the score cursor while the initial notes descend. */}
+      else if(!loop&&seconds>=end){beat=to();pause()}
       else{
         beat=clock.beat(next)
         if(seconds>=end){off();base=next;time=audio.now()}
       }
     }
-    const live:ToneEvent[]=beat>=to()?[]:active(score.events,beat,hand)
+    const live:ToneEvent[]=remaining>0||beat>=to()?[]:active(score.events,beat,hand)
     voices.forEach((stop,n)=>{if(!live.includes(n)){stop();voices.delete(n)}})
-    if(playing)for(const n of live)if(!voices.has(n))voices.set(n,audio.sound(n.midi))
+    if(playing)for(const n of live)if(!voices.has(n))voices.set(n,audio.sound(n.midi,tone))
     const colors=new Map<number,string>()
     for(const n of live){
       const prev=colors.get(n.midi)
@@ -307,16 +415,19 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     const i=current()
     follow(i,beat)
     update('measure','Measure '+(i+1)+' / '+score.bars.length)
+    update('countdown',remaining>0?'Starts in '+Math.ceil(remaining)+'s':ready&&lead?lookAhead+'s lead-in':'')
     update('tempo',Math.round(clock.bpm(beat)*speed)+' BPM · '+score.bars[i].meter)
     update('play',playing?'Ⅱ Pause':'▶ Play')
     el('seek').value=String(beat)
     frame=requestAnimationFrame(draw)
   }
   function silence(){pause();held.forEach(stop=>stop());held.clear();buttons.forEach(b=>b.classList.remove('held'))}
-  function resize(){fitKeyboard()}
+  function resize(){if(el('welcome').hidden)fitKeyboard();else paintCover(landscape)}
   window.addEventListener('resize',resize)
   window.addEventListener('blur',silence)
+  setAhead(Number(saved('pianoflow.ahead')))
   load(score,false)
+  home()
   draw()
   if(!publicBeta&&location.protocol==='http:'&&location.hash==='#import-pdf'){
     history.replaceState(null,'',location.pathname+location.search)

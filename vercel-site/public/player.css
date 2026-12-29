@@ -157,3 +157,109 @@ h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(18p
   .note-list th,.note-list td{padding:5px}
   .files button{padding:7px;font-size:12px}
 }
+/* Practice studio and landing page */
+body{--gold:#ffcf79;--blue:#67baff;--green:var(--gold);background:#0a0f1b;color:#f1f5ff}
+.at-home>header,.at-home>main,.focused>header,.focused .summary,.focused .navigation,.focused #sheet,.focused .preferences{display:none}
+.brand{display:flex;align-items:center;gap:10px;color:#f0f4ff;font-size:22px;font-weight:700;letter-spacing:-1px;padding:0;background:none}
+#welcome{position:relative;isolation:isolate;min-height:100dvh;display:grid;grid-template-columns:49fr 51fr;align-items:center;background:#090e1a}
+#welcome .brand{position:absolute;top:24px;left:5vw}
+.intro{padding:94px 0 54px 7vw}
+.eyebrow{color:var(--gold);font-size:11px;letter-spacing:3px;font-weight:700;text-transform:uppercase;display:flex;align-items:center;gap:13px}
+.eyebrow:before{content:'';width:32px;height:2px;background:currentColor}
+.intro h2{font-size:clamp(56px,6.65vw,110px);line-height:1.01;letter-spacing:-.065em;margin:22px 0}
+.intro em{font-family:Georgia,serif;letter-spacing:-.055em;font-weight:400;color:var(--gold)}
+.intro p{font-size:clamp(16px,1.34vw,21px);line-height:1.55;color:#bbc6dc;max-width:25em;margin:0 0 32px}
+.intro fieldset{border:none;padding:0;margin:0;min-width:0}
+.intro legend,.intro label{font-size:15px;font-weight:600;padding:0;color:inherit}
+#times,.sound-row,.start-files,#listen,#start,.preferences div{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#times{margin:13px 0 16px}
+#times button,#home-tone{border:1px solid #ffffff29;border-radius:11px;padding:10px clamp(12px,1.3vw,24px);background:#151c2a}
+#times button:hover,#home-tone:hover{background:#202b41}
+#times [aria-pressed=true]{border-color:#82caff;background:#82caff20;color:#afe0ff}
+.sound-row{margin:0 0 26px}
+#home-tone{padding:8px}
+#listen,.start-files button{background:transparent;color:#89caff;padding:7px 4px;gap:6px}
+#listen:hover,.start-files button:hover{text-decoration:underline}
+#start{justify-content:center;background:var(--gold);padding:14px 26px;font-size:16px;border-radius:12px;color:#1d1921;gap:20px;min-width:220px}
+#start:hover,#play:hover{background:#ffe0a0}
+.start-files{margin-top:13px;font-size:14px;color:#aebbd2}
+.start-files button+button{padding-left:15px;border-left:1px solid #ffffff32;border-radius:0}
+#home-message{font-size:14px;max-width:40ch;overflow-wrap:anywhere;color:#ffd08a}
+.hero{position:absolute;z-index:-1;right:0;top:0;bottom:0;width:60%;mask-image:linear-gradient(90deg,transparent,black 26%)}
+.hero canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+header,.transport,.instrument{background:#121925;border-color:#293245}
+button,select{background:#202939}
+.on,[aria-pressed=true]:not([data-hand=left]){background:#392f23;color:#ffda92;border-color:#ffcf7988}
+#play,#pdf-open,#import.primary-import{background:var(--gold);color:#171421}
+#pdf-open:hover,#import.primary-import:hover{background:#ffe4a8}
+#import,header .beta{background:#192c43;color:#9dd7ff;border-color:#2c4d75}
+#import:hover{background:#253d58}
+.preferences div{gap:12px}
+.preferences label{display:flex;align-items:center;gap:8px}
+.preferences select,.preferences button,#focus{padding:5px 10px;font-size:13px}
+#countdown{color:var(--gold);font-weight:600;font-variant-numeric:tabular-nums;font-size:14px}
+#roll{background:linear-gradient(#0b101cbb,#19264155),linear-gradient(90deg,#c5daff16 1px,transparent 1px) 0 0/calc(100% / 52) 100%,linear-gradient(#adcfff16 1px,transparent 1px) 0 100%/100% var(--beat-height,16.67%),#101829;border-color:#d8e6f9}
+#roll div{box-shadow:inset 0 0 0 1px #030813a6,inset 0 2px #ffffffaa,inset 0 -2px #0002}
+#roll .right,#keyboard [data-active=right]{background:linear-gradient(175deg,#ffe094,#ffb143);color:#231603}
+#roll .left,#keyboard [data-active=left]{background:linear-gradient(175deg,#8cdbff,#4b9bff)}
+#roll .both,#keyboard [data-active=both]{background:linear-gradient(90deg,#72baff 50%,#ffcd73 50%)}
+#roll .striking{filter:brightness(1.08);box-shadow:inset 0 0 0 1px #fff8,0 2px 8px #ffffff54}
+#right-pitches,.note-list [data-side=right]{color:var(--gold)}
+.paper button[aria-current]{background:#fff4de;box-shadow:inset 0 3px #edac43}
+#sheet [data-side=right],#review-staff [data-side=right]{color:#a55706}
+.cursor{fill:#ab691d}
+#roll.no-labels div{color:transparent}
+@media(min-width:760px){
+  main{width:96%;max-width:none;grid-template-rows:auto auto auto minmax(255px,1fr) auto}
+  .focused>main{grid-template-rows:auto minmax(255px,1fr) auto}
+  .transport{padding:10px 14px}
+  #sheet{--height:clamp(115px,17dvh,185px)}
+}
+@media(max-width:980px) and (min-width:701px){
+  .intro{padding-left:4vw}
+  #welcome{grid-template-columns:55fr 45fr}
+  .hero{width:51%}
+  #times,.sound-row{gap:7px}
+}
+@media(max-width:759px){
+  .preferences div{gap:6px}
+  #roll{height:43dvh}
+  .focused #roll{height:60dvh}
+  .preferences select,.preferences button{padding:5px;font-size:12px}
+  .preferences label{gap:4px;font-size:12px}
+  .view-options{gap:5px}
+  #countdown{font-size:12px}
+  .brand{font-size:18px;gap:5px}
+  .brand svg{width:25px}
+  #play{min-width:76px}
+}
+@media(max-width:700px){
+  #welcome{display:flex;flex-direction:column;align-items:stretch}
+  #welcome .brand{top:15px;left:6vw}
+  .intro{padding:76px 6vw 12px}
+  .intro h2{margin:13px 0;font-size:clamp(48px,12vw,66px)}
+  .intro p{margin-bottom:20px;font-size:15px}
+  .intro label,.intro legend{font-size:14px}
+  #times,.sound-row{gap:6px}
+  #times button{padding:9px 4px;font-size:13px;flex:1}
+  #listen,#home-tone{font-size:12px;padding:6px 3px}
+  .sound-row{margin-bottom:18px}
+  #start{width:100%}
+  .start-files{margin-top:6px;justify-content:center}
+  .hero{position:relative;min-height:300px;flex:1;width:100%;mask-image:linear-gradient(transparent,black 25%)}
+}
+@media(min-width:760px) and (max-height:700px){
+  main{grid-template-rows:auto auto auto minmax(188px,1fr) auto}
+  .instrument #roll{flex-basis:80px}
+  #keyboard{height:clamp(90px,15dvh,105px)}
+  #sheet{--height:clamp(90px,16dvh,112px)}
+  .transport{padding:6px 10px}
+}
+@media(max-width:759px){
+  .preferences{position:relative;padding-bottom:18px}
+  #countdown{position:absolute;bottom:0}
+  #roll{height:clamp(165px,calc(100dvh - 570px),43dvh)}
+  #keyboard{height:99px}
+  .focused #roll{height:clamp(180px,calc(100dvh - 334px),65dvh)}
+  .focused #sounding{min-height:20px}
+}

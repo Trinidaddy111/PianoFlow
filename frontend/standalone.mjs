@@ -1,6 +1,6 @@
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 const read=file=>readFileSync(file,'utf8')
-const js=['model','timeline','roll','musicxml','importer','notation','review','audio','player'].map(name=>read('dist/offline/'+name+'.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
+const js=['model','timeline','roll','musicxml','importer','notation','review','audio','welcome','player'].map(name=>read('dist/offline/'+name+'.js').replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const template=read('index.html')
 if(process.argv.includes('--public')){
   // Only these assets are served. Never publish dist, which also contains browser test profiles.

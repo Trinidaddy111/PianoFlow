@@ -2,6 +2,12 @@
 
 Practice piano scores locally. The React app and standalone HTML use the same TypeScript player, browser synthesizer and SVG grand staff. MusicXML works offline. PDF import uses a local FastAPI server and Audiveris. Reloading restores the drill.
 
+## Start practising
+
+Choose a preview time on the home page. The default is six seconds. **Start practice** opens the chord drill, or you can open your own score directly. The PianoFlow logo takes you home without unloading the current piece.
+
+Choose **Warm grand**, **Soft felt**, **Bright piano**, **Electric piano** or the original **Classic synth**. **Preview** plays a short chord and pauses playback. A sound change during playback takes effect at the current position. The browser remembers the sound per piece and the preview time across pieces when local storage is available. Saved preferences contain no score files.
+
 ## PDF setup on Windows
 
 1. From the PianoFlow folder double-click **SetupPDF.cmd** once. Python 3.11+ and Windows Package Manager are required. The script checks Python packages and offers to install missing desktop tools using WinGet. Review Windows installer prompts. Missing downloads need internet access.
@@ -29,15 +35,17 @@ Visit http://127.0.0.1:8765/api/status to check executable discovery. Stop the s
 From the project root in Git Bash run `start frontend/PianoFlow.html`. In PowerShell run `Start-Process .\frontend\PianoFlow.html`. Refresh any open standalone tab after rebuilding.
 
 1. Select **Import MusicXML**. Try **examples/Timing-and-ties.musicxml** for a short chord and timing check. The imported score starts paused. Its short pickup leads into a sustained C and then a rest.
-2. Press Play. The shaded measure and vertical cursor follow the same clock as the piano. Blue represents the left hand and green the right. Select a measure on the staff to jump there. On narrow screens scroll the staff or keyboard horizontally.
+2. Press **Play**. Toggle **Sheet music** for the staff and select a measure to jump there. The shaded measure and vertical cursor follow the piano's clock. Blue represents the left hand and gold the right. On narrow screens scroll the staff or keyboard horizontally.
 3. Choose a range, or select **One bar** and **Loop**. In single-bar mode the arrows move the practice selection. **All bars** restores the whole piece. The slider seeks inside the range. Speed changes preserve pitch.
 4. Isolate either hand or choose **Swap hands** if the assignment is reversed. **Load drill** restores the original four-measure exercise. Switching windows pauses playback.
 
 ## Falling notes
 
-**Fit piece** enlarges the keyboard around the score's pitch range. Select **88 keys** to return to the full layout. On narrow screens the piano can scroll horizontally. Choose **2 beats** to double the vertical spacing between attacks without changing tempo, or **4 beats** to see further ahead.
+**Fit piece** enlarges the keyboard around the score's pitch range. Select **88 keys** to return to the full layout. On narrow screens the piano can scroll horizontally. **Focus view** gives more height to the falling notes. **See ahead** sets 3, 6, 8 or 10 seconds of preview independent of playback speed. Shorter times put more space between fast notes.
 
-Blue indicates left hand and green indicates right hand. A split blue and green bar means both hands share a key. Repeated attacks have a small gap. Very small bars omit the label so it cannot be cut off. The current pitch names and octaves appear under the piano.
+**Lead-in** gives the first notes the full preview time before they sound. Turn it off for an immediate start. Restarting or choosing a measure prepares a new lead-in. Seeking with the slider, continuing after a pause and automatic loop repetitions skip the extra wait.
+
+A split blue and gold bar means both hands share a key. Repeated attacks have a small gap. Very small bars omit the label so it cannot be cut off. The current pitch names and octaves appear under the piano.
 
 ## Public web beta on Vercel
 
@@ -80,13 +88,14 @@ npm.cmd test
 npm.cmd run build
 npm.cmd run offline
 node ..\tests\browser.mjs
+node ..\tests\sounds.mjs
 Set-Location ..
 python -m unittest discover -s tests -p test_pdf.py -v
 python -m tests.pdf_flow
 node tests/pdf-browser.mjs
 ```
 
-The production build writes dist. The offline build regenerates PianoFlow.html, also used by FastAPI. The browser test uses installed Edge on Windows, or an executable specified by EDGE_PATH. It runs the generated page with a controlled clock and records requested audio events without playing sound. PDF tests need Poppler, FastAPI and Uvicorn. The HTTP flow test uses a blank PDF and substitutes known MusicXML for Audiveris output. The final browser test replays these HTTP responses in Edge. It does not verify optical recognition accuracy or a live browser connection to FastAPI.
+The production build writes dist/app. The offline build regenerates PianoFlow.html, also used by FastAPI. The browser test uses installed Edge on Windows, or an executable specified by EDGE_PATH. It runs the generated page with a controlled clock. The sound test renders each voice offline and checks signal level, release and differences between voices. PDF tests need Poppler, FastAPI and Uvicorn. The HTTP flow test uses a blank PDF and substitutes known MusicXML for Audiveris output. The final browser test replays these HTTP responses in Edge. It does not verify optical recognition accuracy or a live browser connection to FastAPI.
 
 ## Supported scores and limits
 
