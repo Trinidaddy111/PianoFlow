@@ -46,7 +46,7 @@ async function archiveScore(data:ArrayBuffer){
 }
 
 export async function readMusic(file:File){
-  if(!/\.(musicxml|xml|mxl)$/i.test(file.name))throw Error('Choose .musicxml, .xml or .mxl. PDF recognition is not available yet.')
+  if(!/\.(musicxml|xml|mxl)$/i.test(file.name))throw Error('For MusicXML import, choose .musicxml, .xml or .mxl.')
   if(!file.size||file.size>maxBytes)throw Error('Choose a nonempty file up to 8 MB.')
   let xml:string
   try{

@@ -10,7 +10,8 @@
     "dev": "node node_modules/vite/bin/vite.js",
     "offline": "node node_modules/typescript/bin/tsc -p offline.json && node standalone.mjs",
     "build:public": "node node_modules/typescript/bin/tsc -p offline.json && node standalone.mjs --public",
-    "build": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/vite/bin/vite.js build --outDir dist/app"
+    "build": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/vite/bin/vite.js build --outDir dist/app && npm run build:reader",
+    "build:reader": "npm ci --prefix reader --omit=optional --ignore-scripts --no-audit --no-fund && node reader/build.mjs"
   },
   "keywords": [],
   "author": "",

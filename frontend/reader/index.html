@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PDF to MusicXML</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header><span>ON THIS DEVICE &nbsp; / &nbsp; BETA</span></header>
+    <h1>Import PDF</h1>
+    <p>Choose a printed piano score. Your PDF stays in this browser.</p>
+    <section id="drop">
+      <input type="file" id="pdf" accept=".pdf,application/pdf" hidden>
+      <button id="pick">Choose PDF</button>
+      <span id="filename">or drop it here · up to 15 MB</span>
+      <label hidden>Page <select id="page"></select></label>
+    </section>
+    <div hidden id="preview"><canvas aria-label="Selected page"></canvas></div>
+    <p class="hint">One page at a time. The first scan downloads about 165 MB of recognition tools and can take a few minutes. A laptop on Wi-Fi works best.</p>
+    <progress hidden aria-label="Processing page"></progress>
+    <p id="status" role="status"></p>
+    <footer>
+      <button id="scan" class="primary" disabled>Recognize page</button>
+      <button id="cancel" hidden>Cancel scan</button>
+      <button id="open" class="primary" hidden>Open in PianoFlow</button>
+      <a id="save" hidden>Save MusicXML</a>
+    </footer>
+    <details><summary>About this reader</summary>
+      <p>Built with <a href="https://github.com/pllopis/pdf2music" target="_blank" rel="noopener noreferrer">pdf2music by pllopis</a> and <a href="https://github.com/liebharc/homr" target="_blank" rel="noopener noreferrer">homr</a> under <a href="./LICENSE.txt" target="_blank">AGPL-3.0</a>.
+      Unchanged homr model weights by the homr contributors under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. The browser can cache these models for later scans.
+      <a href="./source.zip" download>Download reader source</a> · <a href="./licenses.md" target="_blank">Dependencies</a></p>
+    </details>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

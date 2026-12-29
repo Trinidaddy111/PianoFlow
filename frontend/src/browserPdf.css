@@ -1,0 +1,5 @@
+.pdf-reader{width:min(740px,96vw);border:1px solid #394560;padding:0;background:#121827;border-radius:20px;overflow:hidden}
+.pdf-reader::backdrop{background:#050815cd;backdrop-filter:blur(5px)}
+.pdf-reader iframe{display:block;width:100%;height:min(470px,90dvh);border:0}
+.pdf-reader.has-page iframe{height:min(820px,90dvh)}
+.pdf-reader>button{position:absolute;top:12px;right:18px;z-index:1;color:#fff;background:#25314a;border:1px solid #46536b}

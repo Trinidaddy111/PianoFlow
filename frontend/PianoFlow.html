@@ -645,7 +645,7 @@ async function archiveScore(data) {
 }
 async function readMusic(file) {
     if (!/\.(musicxml|xml|mxl)$/i.test(file.name))
-        throw Error('Choose .musicxml, .xml or .mxl. PDF recognition is not available yet.');
+        throw Error('For MusicXML import, choose .musicxml, .xml or .mxl.');
     if (!file.size || file.size > maxBytes)
         throw Error('Choose a nonempty file up to 8 MB.');
     let xml;
@@ -1389,9 +1389,10 @@ function exercise() {
     }));
     return { title: 'C major · Chord practice', bars, events, tempos: [{ at: 0, bpm: 80 }], notice: '' };
 }
-function mount(root, audio, publicBeta = false) {
+function mount(root, audio, publicBeta = false, browserPDF) {
+    let closeReader;
     root.innerHTML = `
-  ${welcome(!publicBeta)}
+  ${welcome(!publicBeta || !!browserPDF)}
   <header><button id="home" class="brand" title="Return home" aria-label="PianoFlow home">${wordmark}</button>
     <div class="files">
       <button id="demo" hidden>Load drill</button>
@@ -1441,8 +1442,10 @@ function mount(root, audio, publicBeta = false) {
     const el = (id) => root.querySelector('#' + id);
     const landscape = root.querySelector('#landscape');
     if (publicBeta) {
-        el('pdf-open').remove();
-        el('import').classList.add('primary-import');
+        if (!browserPDF) {
+            el('pdf-open').remove();
+            el('import').classList.add('primary-import');
+        }
         el('home').insertAdjacentHTML('afterend', '<small class="beta">WEB BETA</small>');
     }
     let score = exercise(), clock = tempoClock(score.tempos);
@@ -1569,7 +1572,8 @@ function mount(root, audio, publicBeta = false) {
         swapped = false;
         root.querySelector('h1').textContent = score.title;
         el('message').textContent = score.notice || (publicBeta && !imported
-            ? 'Press Play to try the drill, or open a MusicXML file on this device. PDF recognition is available in the desktop version.'
+            ? browserPDF ? 'Press Play to try the drill, or import MusicXML or a printed PDF on this device.'
+                : 'Press Play to try the drill, or open a MusicXML file on this device. PDF recognition is available in the desktop version.'
             : '');
         el('message').classList.toggle('intro', publicBeta && !imported);
         el('demo').hidden = !imported;
@@ -1604,17 +1608,28 @@ function mount(root, audio, publicBeta = false) {
         jump(index);
     });
     let reviewing = false;
-    if (!publicBeta)
-        el('home-pdf').onclick = el('pdf-open').onclick = () => { pause(); reviewing = false; loadId++; void review.openPDF(); };
+    if (!publicBeta || browserPDF)
+        el('home-pdf').onclick = el('pdf-open').onclick = () => {
+            pause();
+            stopPreview();
+            reviewing = false;
+            loadId++;
+            if (browserPDF)
+                closeReader = browserPDF(file => void importMusic(file, true));
+            else
+                void review.openPDF();
+        };
     el('review-notes').onclick = () => { pause(); reviewing = true; loadId++; review.openEditor(score, originalPDF, current()); };
     el('home-xml').onclick = () => el('file').click();
     el('start').onclick = enter;
     el('home').onclick = home;
     el('import').onclick = () => el('file').click();
-    el('file').onchange = async () => {
+    el('file').onchange = () => {
         const file = el('file').files?.[0];
-        if (!file)
-            return;
+        if (file)
+            return importMusic(file);
+    };
+    async function importMusic(file, recognized = false) {
         const id = ++loadId;
         el('file').value = '';
         pause();
@@ -1623,6 +1638,8 @@ function mount(root, audio, publicBeta = false) {
         update('home-message', 'Reading score locally…');
         try {
             const next = await readMusic(file);
+            if (recognized)
+                next.notice = ('PDF beta · Check pitches and timing. Use Review notes to fix pitches or hands. ' + next.notice).trim();
             if (id === loadId)
                 load(next, true);
         }
@@ -1633,7 +1650,7 @@ function mount(root, audio, publicBeta = false) {
                 update('home-message', message);
             }
         }
-    };
+    }
     el('demo').onclick = () => { loadId++; load(exercise(), false); };
     el('from').onchange = () => range(+el('from').value, Math.max(+el('from').value, last));
     el('to').onchange = () => range(Math.min(first, +el('to').value), +el('to').value);
@@ -1875,7 +1892,7 @@ function mount(root, audio, publicBeta = false) {
         history.replaceState(null, '', location.pathname + location.search);
         void review.openPDF();
     }
-    return () => { loadId++; review.destroy(); cancelAnimationFrame(frame); silence(); window.removeEventListener('blur', silence); window.removeEventListener('resize', resize); };
+    return () => { loadId++; closeReader?.(); review.destroy(); cancelAnimationFrame(frame); silence(); window.removeEventListener('blur', silence); window.removeEventListener('resize', resize); };
 }
 
 mount(document.getElementById("root"),synth())</script></body></html>

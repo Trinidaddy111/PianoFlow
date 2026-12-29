@@ -25,9 +25,11 @@ function exercise():Score{
   return {title:'C major · Chord practice',bars,events,tempos:[{at:0,bpm:80}],notice:''}
 }
 
-export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
+type PDFReader=(receive:(file:File)=>void)=>()=>void
+export function mount(root:HTMLElement,audio:Engine,publicBeta=false,browserPDF?:PDFReader){
+  let closeReader:(()=>void)|undefined
   root.innerHTML=`
-  ${welcome(!publicBeta)}
+  ${welcome(!publicBeta||!!browserPDF)}
   <header><button id="home" class="brand" title="Return home" aria-label="PianoFlow home">${wordmark}</button>
     <div class="files">
       <button id="demo" hidden>Load drill</button>
@@ -77,8 +79,10 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
   const el=(id:string)=>root.querySelector<HTMLInputElement>('#'+id)!
   const landscape=root.querySelector<HTMLCanvasElement>('#landscape')!
   if(publicBeta){
-    el('pdf-open').remove()
-    el('import').classList.add('primary-import')
+    if(!browserPDF){
+      el('pdf-open').remove()
+      el('import').classList.add('primary-import')
+    }
     el('home').insertAdjacentHTML('afterend','<small class="beta">WEB BETA</small>')
   }
   let score=exercise(),clock=tempoClock(score.tempos)
@@ -183,7 +187,8 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     hand='both';swapped=false
     root.querySelector('h1')!.textContent=score.title
     el('message').textContent=score.notice||(publicBeta&&!imported
-      ?'Press Play to try the drill, or open a MusicXML file on this device. PDF recognition is available in the desktop version.'
+      ?browserPDF?'Press Play to try the drill, or import MusicXML or a printed PDF on this device.'
+        :'Press Play to try the drill, or open a MusicXML file on this device. PDF recognition is available in the desktop version.'
       :'')
     el('message').classList.toggle('intro',publicBeta&&!imported)
     el('demo').hidden=!imported
@@ -210,15 +215,21 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     jump(index)
   })
   let reviewing=false
-  if(!publicBeta)el('home-pdf').onclick=el('pdf-open').onclick=()=>{pause();reviewing=false;loadId++;void review.openPDF()}
+  if(!publicBeta||browserPDF)el('home-pdf').onclick=el('pdf-open').onclick=()=>{
+    pause();stopPreview();reviewing=false;loadId++
+    if(browserPDF)closeReader=browserPDF(file=>void importMusic(file,true))
+    else void review.openPDF()
+  }
   el('review-notes').onclick=()=>{pause();reviewing=true;loadId++;review.openEditor(score,originalPDF,current())}
   el('home-xml').onclick=()=>el('file').click()
   el('start').onclick=enter
   el('home').onclick=home
   el('import').onclick=()=>el('file').click()
-  el('file').onchange=async()=>{
+  el('file').onchange=()=>{
     const file=el('file').files?.[0]
-    if(!file)return
+    if(file)return importMusic(file)
+  }
+  async function importMusic(file:File,recognized=false){
     const id=++loadId
     el('file').value='';pause()
     el('message').classList.remove('intro')
@@ -226,6 +237,7 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     update('home-message','Reading score locally…')
     try{
       const next=await readMusic(file)
+      if(recognized)next.notice=('PDF beta · Check pitches and timing. Use Review notes to fix pitches or hands. '+next.notice).trim()
       if(id===loadId)load(next,true)
     }catch(error){
       if(id===loadId){
@@ -433,5 +445,5 @@ export function mount(root:HTMLElement,audio:Engine,publicBeta=false){
     history.replaceState(null,'',location.pathname+location.search)
     void review.openPDF()
   }
-  return ()=>{loadId++;review.destroy();cancelAnimationFrame(frame);silence();window.removeEventListener('blur',silence);window.removeEventListener('resize',resize)}
+  return ()=>{loadId++;closeReader?.();review.destroy();cancelAnimationFrame(frame);silence();window.removeEventListener('blur',silence);window.removeEventListener('resize',resize)}
 }
